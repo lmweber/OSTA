@@ -487,6 +487,10 @@ and `computeQCScoreFlags` will add a (logical) `low_qcscore` slot
 to the input SPE's `colData`; the latter flags low-quality cells.
 
 ```{r SpaceTrooper-calc-score, message=FALSE}
+# drop the outlier column added above, as 'computeQCScore()' adds it 
+# again and a second copy breaks its training step (see
+# https://github.com/drighelli/SpaceTrooper/issues/32)
+cos$Area_um_outlier_mc <- NULL
 # compute quality scores & flag cells that
 # fall below specified percentile threshold
 cos <- computeQCScore(cos)

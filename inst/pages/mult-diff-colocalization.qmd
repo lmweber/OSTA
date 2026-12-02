@@ -290,7 +290,7 @@ metricRes$ID <- with(metricRes, paste(sep="x",
     patient_stage, patient_id, image_name))
 
 # functional boxplot of spatial statistics curves
-collector <- plotFbPlot(metricRes, "r", "rs", "patient_stage")
+collector <- plotFbPlot(metricRes, "r", "rs", "patient_stage", "patient_id", "image_name")
 ```
 
 From these plots, we note that the functions from 'Onset' 
