@@ -6,7 +6,7 @@
 
 ### Introduction
 
-In this chapter, we explore tools to assess differential colocalization between conditions with the two packages `r BiocStyle::Biocpkg("spicyR")` [@Canete2022-spicyR] and `r BiocStyle::Biocpkg("spatialFDA")` [@Emons2026-spatialFDA]. Both packages compare known spatial statistics functions implemented in the package `r BiocStyle::CRANpkg("spatstat")`.
+In this chapter, we explore tools to assess differential colocalization between conditions with the two packages `r BiocStyle::Biocpkg("spicyR")` [@Canete2022-spicyR] and `r BiocStyle::Biocpkg("spatialFDA")` [@Emons2026-spatialFDA]. Both packages compare the colocalization of cell types between conditions: `spicyR` through the fraction of cells of one type found next to cells of another, and `spatialFDA` through spatial statistics functions implemented in the package `r BiocStyle::CRANpkg("spatstat")`.
 
 This chapter extends the single-sample neighborhood and spatial statistics ideas introduced in @sec-img-neighborhood-analysis and @sec-ind-spatial-statistics to a multiple-sample setting.
 
@@ -61,13 +61,19 @@ ids <- c(6089, 6180, 6126, 6134, 6228, 6414)
 ## spicyR
 
 First, we show the functionality of `r BiocStyle::Biocpkg("spicyR")`. 
-This package condenses the information of a spatial statistics curve 
-to a scalar value and models this continuous value as the response 
-in a linear (mixed) effects model [@Canete2022-spicyR]. 
+For an ordered pair of cell types `from` → `to`, `spicyR` asks in each image 
+what fraction of the `to` cells have a `from` cell within a radius `r` 
+(50 by default, in the units of the coordinates), and compares this with 
+what we would expect if the `to` cells were a random choice among the other 
+cells of the image (those that are not `from` cells). The resulting effect, the extra fraction of `to` cells next to 
+`from` cells, is then compared between conditions. Without a `subject` 
+column, as here, each image is a unit of the test; 
+`subject="patient_id"` would make patients the units.
 
-By default, `spicyR` chooses the first level of the `condition` 
-factor as the base, and the second as the comparison condition;
-we first refactor patient stages accordingly:
+`spicyR` compares each level of the `condition` factor with the first 
+level, and with more than two levels also tests all levels together 
+(`overall_p_value`); we first refactor patient stages so that 
+non-diabetic patients are the reference:
 
 ```{r prep-data}
 stages <- c("Non-diabetic", "Onset", "Long-duration")
@@ -92,7 +98,6 @@ spicyTestPair <- spicy(
     condition="patient_stage", 
     imageID="image_name", 
     cellType="cell_type",
-    window="square", 
     cores=4)
 
 # extract most significant pairs
@@ -105,32 +110,35 @@ The results can be represented as a bubble plot using the `signifPlot` function.
 signifPlot(spicyTestPair)
 ```
 
-Here, we can observe that the most significant relationship occurs between 
-cytotoxic T cells (Tc) and the beta cells of the pancreas. Tc and beta cells 
-appear to be significantly more colocalized in patients with onset diabetes
-compared to non-diabetic patients, indicated by the positive coefficient.
+Here, we focus on the most significant pair in onset diabetes, beta cells 
+→ cytotoxic T cells (Tc). Its negative `excess_ref` shows that, in 
+non-diabetic patients, Tc cells are kept away from beta cells: about half 
+of the Tc cells that chance would place next to a beta cell are not there. 
+The positive `excess_difference` shows that this avoidance is lost in 
+patients with onset diabetes, where Tc cells are found next to beta cells 
+about as often as chance would place them.
 
 We can use `spicyBoxPlot` to examine a cell type-cell type relationship closely.
 
 ```{r spicyR-boxplot, warning=FALSE, fig.width=5, fig.asp=1}
-spicyBoxPlot(spicyTestPair, from="Tc", to="beta") + ylim(c(-50, 50))
+spicyBoxPlot(spicyTestPair, from="beta", to="Tc")
 ```
 
 We can investigate individual images to ensure our results reflect biologically 
-meaningful relationships. We can extract the individual colocalization metrics
-from the `spicyTest` object using the `bind` function.
+meaningful relationships. We can extract the effect in each image 
+from the `spicyTestPair` object using the `bind` function.
 
-```{r spicyR-metadata, eval=FALSE}
+```{r spicyR-metadata}
 # extract colocalization metrics
 cd <- colData(.spe) |>
     as.data.frame() |> 
     distinct(patient_id, patient_stage, image_name) |>
     dplyr::rename(imageID=image_name)
-bind(spicyTest) |> 
+bind(spicyTestPair, from="beta", to="Tc") |> 
     # merge with metadata
     merge(cd, by="imageID", all=FALSE) |>
     # select columns of interest
-    select(c(imageID, Tc__beta, patient_id, patient_stage)) |>
+    select(c(imageID, effect, patient_id, patient_stage)) |>
     filter(imageID %in% c("L29", "O02", "E17", "G17"))
 ```
 
@@ -139,29 +147,22 @@ cell types in the original image using the `plotImage` function.
 
 - The left image (L29) comes from a non-diabetic patient. 
 We can see that beta and Tc cells appear to be dispersed, 
-which is reflected in the colocalization metric.
+which is reflected in its strongly negative effect.
 
 - The right image (O02) comes from a patient with early onset diabetes. 
-We can see that beta and Tc cells are far more colocalized,
+We can see that beta and Tc cells are far more colocalized (positive effect),
 with Tc cells even infiltrating the pancreatic islets in some cases.
 
 ```{r spicyR-plotImage, fig.width=10, fig.height=4.5}
-# this is needed due to a bug in 'spicyR' 
-# (setting 'cellType' doesn't work)
-.spe$cellType <- .spe$cell_type
-lapply(c("L29", "O02"), \(i) {
-    plotImage(.spe, 
-        imageToPlot=i, 
-        #cellType="cell_type",
-        imageID="image_name",
-        from="Tc", to="beta") 
-}) |>
-    wrap_plots(nrow=1) &
-    coord_equal()
+plotImage(.spe, 
+    imageToPlot=c("L29", "O02"), 
+    cellType="cell_type",
+    imageID="image_name",
+    from="beta", to="Tc")
 ```
 
-`spicyR` can also be used with custom distance metrics and to perform 
-survival analysis, which are outlined in the [spicyR vignette](
+`spicyR` can also adjust for covariates, combine several radii, and 
+relate colocalization to survival, as outlined in the [spicyR vignette](
 https://www.bioconductor.org/packages/devel/bioc/vignettes/spicyR/inst/doc/spicyR.html).
 
 
